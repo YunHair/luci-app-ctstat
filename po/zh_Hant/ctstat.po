@@ -1070,3 +1070,9 @@ msgstr "點擊切換排序方向"
 
 msgid "Buckets written before the upgrade still hold a folded device row; those bytes cannot be split per device and are left out here."
 msgstr "升級前寫入的歷史桶裡仍有折疊的裝置項，這部分流量無法拆分到具體裝置，此處不計入。"
+
+msgid "single-column mode"
+msgstr "單欄模式"
+
+msgid "three-column mode"
+msgstr "三欄模式"

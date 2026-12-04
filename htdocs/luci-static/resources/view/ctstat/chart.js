@@ -116,9 +116,17 @@ function phoneLayout() {
         var sw = (window.screen && window.screen.width) || 0;
         var coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false;
         var touch = (navigator.maxTouchPoints || 0) > 0;
+        var dpr = window.devicePixelRatio || 1;
+        var ua = (navigator.userAgent || '').toLowerCase();
+        // Last-resort signals for browsers in "desktop site" mode: they report a 980 px
+        // viewport, hide touch capability, and may even fake screen.width. The user agent
+        // and device pixel ratio usually still give the phone away.
+        var mobileUA = /android|iphone|ipad|ipod|mobile|windows phone|blackberry|opera mini|harmony/.test(ua);
+        if (mobileUA) return true;
         if (w && w <= PHONE_MAX_CSS) return true;
         if (w && coarse && w <= TOUCH_MAX_CSS) return true;
         if (w && touch && sw && Math.min(w, sw) <= TOUCH_MAX_CSS) return true;
+        if (dpr >= 1.5 && sw && sw <= TOUCH_MAX_CSS) return true;
         return false;
     } catch (e) {
         return false;
@@ -2114,7 +2122,8 @@ return view.extend({
 
                 var colTxt = colw >= 86400 ? _('%.1f days').format(colw / 86400) : colw >= 3600 ? _('%.1f h').format(colw / 3600) : _('%d min').format(Math.round(colw / 60));
                 chartHost.appendChild(E('div', { style: 'text-align:center; font-size:10.5px; color:var(--qos-text-muted); margin-top:6px;' },
-                    _('Average rate per column (%s), %s - %s.').format(colTxt, new Date(t0 * 1000).toLocaleString(), new Date(end * 1000).toLocaleString())));
+                    _('Average rate per column (%s), %s - %s.').format(colTxt, new Date(t0 * 1000).toLocaleString(), new Date(end * 1000).toLocaleString()) +
+                    '  |  ctstat 1.6.3 · ' + (stacked ? _('single-column mode') : _('three-column mode'))));
                 chartHost.appendChild(statsTable(sel, R, bl));
             }
             v.render = render;

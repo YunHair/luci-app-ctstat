@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.3-r1 — phone detection via UA + DPR, with a visible layout badge
+- **Added two last-resort phone signals.** Some browsers in "desktop site" mode report a
+  980 px viewport, hide touch capability, and even fake `screen.width`; the only remaining
+  tells are the user agent string and a high device pixel ratio. `phoneLayout()` now returns
+  true on a mobile UA or on `devicePixelRatio >= 1.5` with a small physical screen.
+- **Added a visible layout badge** at the bottom of the history chart: `ctstat 1.6.3 ·
+  single-column mode` / `three-column mode`. It makes it obvious whether the new code is
+  actually loaded and which layout was chosen - useful when a browser caches the old script.
+  Localised in Simplified and Traditional Chinese.
+
 ## 1.6.2-r1 — phone blocks stack for real (JS-detected)
 - **Fixed the history blocks still sitting side by side on phones.** 1.6.1 relied on CSS
   media queries, but some Android browsers keep a 980 px CSS viewport and report no coarse
