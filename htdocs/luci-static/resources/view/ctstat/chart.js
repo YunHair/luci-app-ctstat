@@ -227,8 +227,7 @@ return view.extend({
                 '.qos-legend-row.dimmed { opacity: 0.4; }' +
                 '.qos-center-value { transition: opacity .18s ease, transform .18s ease; }' +
                 '.qos-swatch { transition: transform .2s ease, box-shadow .2s ease; }' +
-                '.qos-legend-row:hover .qos-swatch { transform: scale(1.15); }' +
-                '.qos-hist-blocks { grid-template-columns: repeat(3, minmax(0, 1fr)); }';
+                '.qos-legend-row:hover .qos-swatch { transform: scale(1.15); }';
             document.head.appendChild(styleTag);
         }
 
@@ -249,8 +248,6 @@ return view.extend({
                 '  .qos-donut-wrap { margin: 0 auto; max-width: 270px !important; flex: 0 0 auto !important; align-self: center; }',
                 '  #qos_container .qos-legend-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }',
                 '  #qos_container .qos-legend-grid > div { min-width: 0; }',
-                '  .qos-hist-blocks { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }',
-                '  .qos-hist-blocks > div { width: 100%; }',
                 '  .qos-legend-row { padding: 7px 2px !important; }',
                 '  .qos-tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch;' +
                 '    scrollbar-width: none; max-width: 100%; }',
@@ -284,8 +281,6 @@ return view.extend({
                 '@media (pointer: coarse) and (max-width: 1024px) {',
                 '  #qos_container .qos-legend-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }',
                 '  #qos_container .qos-legend-grid > div { min-width: 0; }',
-                '  .qos-hist-blocks { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }',
-                '  .qos-hist-blocks > div { width: 100%; }',
                 '  .qos-legend-row { padding: 8px 2px !important; gap: 10px !important; }',
                 '  .qos-card { flex-direction: column; align-items: stretch; gap: 4px; }',
                 '  .qos-donut-wrap { margin: 0 auto; max-width: 270px !important; flex: 0 0 auto !important; align-self: center; }',
@@ -2050,9 +2045,14 @@ return view.extend({
                 // match them, while an inline style always wins. resize/orientationchange
                 // re-render (see resizeHandler below), so rotation is picked up too.
                 var stacked = phoneLayout();
+                // Use plain block layout when stacked: every block is a display:block div with
+                // width:100%, so they stack vertically with no dependence on grid-template-columns
+                // (which a theme stylesheet or a cached rule could otherwise override). On a
+                // wide screen keep the three-column grid for the side-by-side look.
                 var blocksWrap = E('div', { class: 'qos-hist-blocks',
-                    style: 'display:grid; grid-template-columns:' + (stacked ? 'minmax(0, 1fr)' : 'repeat(3, minmax(0, 1fr))') +
-                        '; gap:' + (stacked ? '10px' : '10px 14px') + '; margin-top:8px; align-items:start; font-size:11.5px;' });
+                    style: stacked
+                        ? 'display:block; margin-top:8px; font-size:11.5px;'
+                        : 'display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px 14px; margin-top:8px; align-items:start; font-size:11.5px;' });
                 histBlocks.forEach(function(def) {
                     var dir = histSortDir[def.key] || -1;
                     var all = Object.keys(totals).filter(function(k) { return k !== '(other)'; })
@@ -2062,7 +2062,7 @@ return view.extend({
                     var whole = (st.dim === 'd') ? 0 : def.val('(other)');
                     all.forEach(function(k) { whole += def.val(k); });
 
-                    var box = E('div', { style: 'min-width:0; padding:5px 9px 6px; border:1px solid rgba(128,128,128,0.24); border-radius:6px;' });
+                    var box = E('div', { style: 'display:block; min-width:0; width:100%; box-sizing:border-box; padding:5px 9px 6px; border:1px solid rgba(128,128,128,0.24); border-radius:6px;' + (stacked ? ' margin-bottom:10px;' : '') + ' box-shadow:0 1px 2px rgba(0,0,0,0.04);' });
                     var head = E('div', {
                         style: 'display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:2px 4px 3px; margin:-2px -4px 3px; border-bottom:1px solid rgba(128,128,128,0.16); border-radius:4px 4px 0 0; font-size:11px; cursor:pointer; -webkit-user-select:none; user-select:none;',
                         title: _('Click to toggle sort order')
@@ -2080,7 +2080,7 @@ return view.extend({
                     var hrow = function(key, idx, label, num) {
                         var off = !!hiddenSet[key];
                         var el = E('span', {
-                            style: 'cursor:pointer; display:grid; grid-template-columns:17px 11px minmax(0,1fr) auto; gap:0 6px; align-items:baseline; padding:1px 0;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''),
+                            style: 'display:grid; width:100%; box-sizing:border-box; grid-template-columns:17px 11px minmax(0,1fr) auto; gap:0 6px; align-items:baseline; padding:1px 0; cursor:pointer;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''),
                             title: _('Click to hide or show')
                         }, [
                             E('span', { style: 'text-align:right; font-size:10px; opacity:0.45; font-variant-numeric:tabular-nums;' }, idx ? String(idx) : ''),
@@ -2104,6 +2104,18 @@ return view.extend({
                     blocksWrap.appendChild(box);
                 });
                 chartHost.appendChild(blocksWrap);
+
+                // Diagnostic: report the ACTUAL computed column template of the block grid,
+                // not just the phoneLayout() decision. If the badge says single-column but
+                // this shows three columns, something is overriding the inline style.
+                try {
+                    var actualCols = window.getComputedStyle ? window.getComputedStyle(blocksWrap).gridTemplateColumns : '';
+                    var nCols = actualCols ? actualCols.trim().split(/\s+/).filter(Boolean).length : 0;
+                    blocksWrap.setAttribute('data-qos-cols', String(nCols));
+                    var diagBadge = E('div', { style: 'text-align:center; font-size:10px; opacity:0.75; margin-top:2px; color:var(--qos-text-muted);' },
+                        _('layout badge: %s · computed columns: %d').format(stacked ? _('single-column mode') : _('three-column mode'), nCols));
+                    chartHost.appendChild(diagBadge);
+                } catch (e) {}
 
                 var notes = E('div', { style: 'display:flex; flex-wrap:wrap; gap:4px 18px; justify-content:center; margin-top:6px; font-size:10.5px;' });
                 if (staleDevFold) notes.appendChild(E('span', { style: 'opacity:0.7;' },

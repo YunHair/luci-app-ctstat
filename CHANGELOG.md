@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.4-r1 — phone stacking no longer uses grid at all
+- **Root cause of the persistent two-column layout found**: a theme/ambient stylesheet was
+  overriding the `grid-template-columns` of the three history blocks, producing a 2-column
+  grid (Download + Upload on row 1, Total on row 2) even though the inline template said
+  single-column. The badge in 1.6.3 confirmed the JS decision was correct, so the layout
+  itself was at fault.
+- On phones the three blocks now use plain **`display:block`** with `width:100%` and a
+  `margin-bottom` between them - no grid template for a stylesheet to override. Desktop
+  keeps the three-column grid. All `.qos-hist-blocks` CSS rules were removed; the layout is
+  decided in one place in JS.
+- Added a computed-column diagnostic under the chart so a future report can tell the JS
+  decision from the actual rendered column count.
+
 ## 1.6.3-r1 — phone detection via UA + DPR, with a visible layout badge
 - **Added two last-resort phone signals.** Some browsers in "desktop site" mode report a
   980 px viewport, hide touch capability, and even fake `screen.width`; the only remaining

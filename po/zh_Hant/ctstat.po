@@ -1076,3 +1076,6 @@ msgstr "單欄模式"
 
 msgid "three-column mode"
 msgstr "三欄模式"
+
+msgid "layout badge: %s · computed columns: %d"
+msgstr "版面標記：%s · 實際欄數：%d"
