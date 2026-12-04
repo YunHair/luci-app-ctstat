@@ -2036,10 +2036,15 @@ return view.extend({
                     { key: 'sum', sym: '\u03a3', title: _('Total'),    val: function(k) { return (totIn[k] || 0) + (totOut[k] || 0); } }
                 ];
                 // Three blocks: side by side on a wide screen, one full-width block per row on a
-                // phone. The stacking is done in CSS (see .qos-hist-blocks), not by reading
-                // window.innerWidth - phones in "desktop site" mode report 980 px and would keep
-                // the three columns, squeezing every label into a sliver.
-                var blocksWrap = E('div', { class: 'qos-hist-blocks', style: 'display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px 14px; margin-top:8px; align-items:start; font-size:11.5px;' });
+                // phone. Column count is decided by phoneLayout() (width + touch + physical
+                // screen, see top of file) and written INLINE - media queries alone are not
+                // enough because some Android browsers lay the page out at 980 px and never
+                // match them, while an inline style always wins. resize/orientationchange
+                // re-render (see resizeHandler below), so rotation is picked up too.
+                var stacked = phoneLayout();
+                var blocksWrap = E('div', { class: 'qos-hist-blocks',
+                    style: 'display:grid; grid-template-columns:' + (stacked ? 'minmax(0, 1fr)' : 'repeat(3, minmax(0, 1fr))') +
+                        '; gap:' + (stacked ? '10px' : '10px 14px') + '; margin-top:8px; align-items:start; font-size:11.5px;' });
                 histBlocks.forEach(function(def) {
                     var dir = histSortDir[def.key] || -1;
                     var all = Object.keys(totals).filter(function(k) { return k !== '(other)'; })
@@ -2120,8 +2125,13 @@ return view.extend({
                 resizeTimer = setTimeout(render, 150);
             };
             window.addEventListener('resize', resizeHandler);
+            // Some mobile browsers fire orientationchange without a resize; re-render on
+            // both so the phoneLayout() decision (and thus the inline column count) is
+            // refreshed when the device is rotated.
+            window.addEventListener('orientationchange', resizeHandler);
             cleanupFns.push(function() {
                 window.removeEventListener('resize', resizeHandler);
+                window.removeEventListener('orientationchange', resizeHandler);
                 clearTimeout(resizeTimer);
             });
             v.stale = function() {

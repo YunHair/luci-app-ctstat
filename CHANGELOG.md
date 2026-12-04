@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.2-r1 — phone blocks stack for real (JS-detected)
+- **Fixed the history blocks still sitting side by side on phones.** 1.6.1 relied on CSS
+  media queries, but some Android browsers keep a 980 px CSS viewport and report no coarse
+  pointer, so neither query matched and the inline three-column template won. Column count is
+  now decided by the same `phoneLayout()` helper the live view uses (width + touch + physical
+  screen) and written inline, so it cannot be lost to CSS ordering, caching or a misreported
+  viewport. `orientationchange` was added alongside `resize` so rotation re-renders too.
+
 ## 1.6.1-r1 — 50 rows, no device "Other", phone columns fixed
 - **Defaults 63 → 50** for `hist_top`: applications and destinations list 50 rows per
   block, everything else is summed into “Other”. The option still accepts 8–200.
