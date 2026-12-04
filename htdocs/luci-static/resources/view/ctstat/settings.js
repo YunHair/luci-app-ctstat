@@ -716,9 +716,9 @@ return view.extend({
 
         o = s.option(form.Value, 'hist_top', _('Applications and destinations per bucket'),
             _('How many applications and destinations each history bucket keeps individually; the rest is summed as "Other". ' +
-              'Devices are always kept individually. Larger values make the history files and their RAM mirror bigger. Default: 63.'));
+              'Devices are always kept individually. Larger values make the history files and their RAM mirror bigger. Default: 50.'));
         o.validate = function(section_id, value) { return validateInteger(section_id, value, 8, 200, _('applications and destinations per bucket')); };
-        o.placeholder = '63';
+        o.placeholder = '50';
 
         s = m.section(form.NamedSection, 'global', 'ctstat', _('SQM classifier (nss-ctstat.qos)'),
             _('Options of the nss-ctstat.qos nftables classifier (not used by the chart). DNS redirect and TTL rewrite are off by default. Restart SQM after changing them.'));

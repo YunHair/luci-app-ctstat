@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.6.1-r1 — 50 rows, no device "Other", phone columns fixed
+- **Defaults 63 → 50** for `hist_top`: applications and destinations list 50 rows per
+  block, everything else is summed into “Other”. The option still accepts 8–200.
+- **Devices never show “Other” any more.**
+  - The live device list no longer folds the tail into one `(other)` row: `ROW_KEEP` used to
+    cut it at 40 devices, so the 41st device simply was not there.
+  - The history view now drops the `(other)` device entry left behind by older buckets
+    instead of rendering it as a grey “Other” row, and says so under the chart.
+- **Phone layout fixed for real.** The three ranking blocks used to read
+  `window.innerWidth` and switch to one column below 760 px; phones in “desktop site” mode
+  report 980 px, so all three blocks stayed in one row and every label was squeezed into a
+  sliver. Column count is now decided by CSS media queries, including a
+  `(pointer: coarse) and (max-width: 1024px)` fallback, so each block gets a full-width row.
+
+## 1.6.0-r1 — history rankings split into three blocks
+- **Historical rankings are now three independent blocks**: Download / Upload / Total, each
+  ranked by its own metric instead of sharing one order. Wide screens show the three blocks
+  side by side; phones stack them vertically, one full-width block per row.
+- **Click a block header to flip the sort direction** between descending (largest first) and
+  ascending. A small ▼/▲ next to the header shows the current direction, and every block
+  keeps its own direction.
+- **Applications and destinations list 63 rows by default**, with the remainder summed into a
+  grey “Other” row; devices are always listed in full and never get an “Other” row. The new
+  `hist_top` option (8–200, default 63) under *Settings → History* changes the limit.
+- The aggregator truncates every history bucket with the same `hist_top` value, so the stored
+  buckets and the rendered legend agree byte for byte.
+- Buckets written before the upgrade are not rewritten; the new limits apply to buckets
+  collected after the service restarts.
+
 ## 1.5.0-r1 — cleaner chart toolbar
 - Removed the gear **Settings** button from the chart toolbar (its URL returned 404).
 - Export JSON / Export CSV buttons now match the active theme's tab height and vertical offset.

@@ -116,7 +116,7 @@ command -v tc_mem_watch >/dev/null 2>&1 || tc_mem_watch() { wait "$1" 2>/dev/nul
 tc_cfg FASTPATH 1 int            # skip unchanged conntrack entries without parsing them (option fastpath, 0 = off)
 tc_cfg HIST_SEC 300 pint;        tc_cfg HIST_KEEP 288 pint
 tc_cfg HIST_HOUR_KEEP 744 pint;  tc_cfg HIST_DAY_KEEP 400 pint
-tc_cfg HIST_TOP 63 int           # applications/destinations stored per history bucket (option hist_top); devices are never folded
+tc_cfg HIST_TOP 50 int           # applications/destinations stored per history bucket (option hist_top); devices are never folded
 tc_cfg HOST_MAX 200 int;         tc_cfg APP_MAX 400 int;         tc_cfg ROW_KEEP 40 int
 INTERVAL_MAX="${INTERVAL_MAX:-20}"; ADAPT_BUDGET="${ADAPT_BUDGET:-0.45}"
 HOSTS_REFRESH_SEC="${HOSTS_REFRESH_SEC:-180}"; GUA_REFRESH_SEC="${GUA_REFRESH_SEC:-300}"
@@ -2751,9 +2751,10 @@ function jcnt(ib, ip_, ob, op_) {
     return sprintf("\"in_bytes\":%.0f,\"in_packets\":%.0f,\"out_bytes\":%.0f,\"out_packets\":%.0f", ib + 0, ip_ + 0, ob + 0, op_ + 0)
 }
 
-# Live JSON size: the page shows at most ~22 rows per view, so only the ROW_KEEP most
-# active (by current rate) and the ROW_KEEP biggest (by volume) devices / destinations are
-# listed individually; everything else is summed into one "(other)" entry with a "count".
+# Live JSON size: destinations can number in the thousands, so only the ROW_KEEP most active
+# (by current rate) and the ROW_KEEP biggest (by volume) are listed individually; the rest is
+# summed into one "(other)" entry with a "count". Devices are always listed in full - there
+# are only a few dozen of them, and hiding the tail hides the one device being looked for.
 # Rates and byte counts are additive, so the sums stay exact. History and totals are not
 # affected (they use the full tables). ROW_KEEP = 0 disables folding.
 function row_keep(t, seen, bi, bo, keep,   k, c, i, sc) {
@@ -2804,8 +2805,10 @@ function emit(t,   s, tmp, a, first, k, nm, i, j, sc, nt, tsc, tky, pd, tot, n2,
     }
 
     split("", keepD); split("", keepH)
-    row_keep("d", dseen, dib, dob, keepD)
-    if ("router" in dseen) keepD["router"] = 1     # never fold the Router device into "(other)"
+    # Devices are always listed in full. A home network has a few dozen clients, and folding the
+    # tail into "(other)" hides exactly the device someone opened this page to find. Destinations
+    # keep the folding - there can be thousands of them.
+    for (k in dseen) keepD[k] = 1
     row_keep("h", hseen, hib, hob, keepH)
 
     first = 1

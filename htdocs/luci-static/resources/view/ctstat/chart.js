@@ -219,7 +219,8 @@ return view.extend({
                 '.qos-legend-row.dimmed { opacity: 0.4; }' +
                 '.qos-center-value { transition: opacity .18s ease, transform .18s ease; }' +
                 '.qos-swatch { transition: transform .2s ease, box-shadow .2s ease; }' +
-                '.qos-legend-row:hover .qos-swatch { transform: scale(1.15); }';
+                '.qos-legend-row:hover .qos-swatch { transform: scale(1.15); }' +
+                '.qos-hist-blocks { grid-template-columns: repeat(3, minmax(0, 1fr)); }';
             document.head.appendChild(styleTag);
         }
 
@@ -240,6 +241,8 @@ return view.extend({
                 '  .qos-donut-wrap { margin: 0 auto; max-width: 270px !important; flex: 0 0 auto !important; align-self: center; }',
                 '  #qos_container .qos-legend-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }',
                 '  #qos_container .qos-legend-grid > div { min-width: 0; }',
+                '  .qos-hist-blocks { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }',
+                '  .qos-hist-blocks > div { width: 100%; }',
                 '  .qos-legend-row { padding: 7px 2px !important; }',
                 '  .qos-tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch;' +
                 '    scrollbar-width: none; max-width: 100%; }',
@@ -273,6 +276,8 @@ return view.extend({
                 '@media (pointer: coarse) and (max-width: 1024px) {',
                 '  #qos_container .qos-legend-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }',
                 '  #qos_container .qos-legend-grid > div { min-width: 0; }',
+                '  .qos-hist-blocks { grid-template-columns: minmax(0, 1fr) !important; gap: 10px !important; }',
+                '  .qos-hist-blocks > div { width: 100%; }',
                 '  .qos-legend-row { padding: 8px 2px !important; gap: 10px !important; }',
                 '  .qos-card { flex-direction: column; align-items: stretch; gap: 4px; }',
                 '  .qos-donut-wrap { margin: 0 auto; max-width: 270px !important; flex: 0 0 auto !important; align-self: center; }',
@@ -825,18 +830,19 @@ return view.extend({
         }
 
         var MAX_ROWS = 22;
-        // Devices are never folded into an "Other" bucket: the collector caps its device
-        // table at ATTR_MAX_DEVICES (`attr_max_devices`, 64 by default), so reserve exactly
-        // that many slots and every device the backend reports gets its own row and donut
-        // segment. 0 means "no limit" in the collector; 256 rows is the hard UI ceiling.
+        // Devices are never folded into an "Other" bucket. The collector's device table holds up
+        // to 256 entries, so reserve enough rows for a whole home network instead of the 64
+        // attribution slots: `attr_max_devices` limits which devices are candidates for router
+        // traffic attribution, not which devices exist. 0 means "no limit" upstream; 256 is the
+        // hard UI ceiling.
         var maxDevicesRaw = uci.get('ctstat', 'global', 'attr_max_devices');
         var MAX_DEVICE_ROWS;
         if (maxDevicesRaw == null || maxDevicesRaw === '') {
-            MAX_DEVICE_ROWS = 64;              // collector default
+            MAX_DEVICE_ROWS = 128;             // plenty for a home LAN, cheap to render
         } else {
             MAX_DEVICE_ROWS = parseInt(maxDevicesRaw, 10);
             if (!isFinite(MAX_DEVICE_ROWS))
-                MAX_DEVICE_ROWS = 64;
+                MAX_DEVICE_ROWS = 128;
             else if (MAX_DEVICE_ROWS <= 0)
                 MAX_DEVICE_ROWS = 256;         // "unlimited" upstream; the page caps at 256
             MAX_DEVICE_ROWS = Math.max(8, Math.min(MAX_DEVICE_ROWS, 256));
@@ -1345,6 +1351,10 @@ return view.extend({
                 saveFile('ctstat-history-' + d.R.id + '-' + stamp() + '.csv', 'text/csv', lines.join('\n') + '\n');
             };
 
+            // Sort direction of each ranking block: -1 = largest first, 1 = smallest first.
+            // Click the block head to flip it; the choice survives refreshes.
+            var histSortDir = { 'in': -1, 'out': -1, 'sum': -1 };
+
             function render() {
                 while (chartHost.firstChild) chartHost.removeChild(chartHost.firstChild);
                 tipHide();
@@ -1459,20 +1469,22 @@ return view.extend({
                 });
                 // The collector's own "(other)" row is a folded remainder, never a rankable entry:
                 // keep it out of the ranking and merge it into the grey "Other" bucket below.
-                var hasOther = ('(other)' in totals);
-                var otherIn = totIn['(other)'] || 0, otherOut = totOut['(other)'] || 0;
+                // Devices never get an "Other" row - a device list that hides the tail is useless.
+                var isDev = (st.dim === 'd');
+                var staleDevFold = isDev && ('(other)' in totals);
+                var hasOther = !isDev && ('(other)' in totals);
                 var keys = Object.keys(totals).filter(function(k) { return k !== '(other)'; })
                     .sort(function(a, b) { return totals[b] - totals[a]; });
-                // Applications and destinations: `hist_top` rows listed individually (63 by default),
+                // Applications and destinations: `hist_top` rows listed individually (50 by default),
                 // everything beyond that is summed into one "Other" bucket. Devices: every device
                 // keeps its own row (no "Other"); the collector already bounds the device table.
                 var HIST_TOP = parseInt(uci.get('ctstat', 'global', 'hist_top'), 10);
-                if (!isFinite(HIST_TOP) || HIST_TOP < 8) HIST_TOP = 63;
+                if (!isFinite(HIST_TOP) || HIST_TOP < 8) HIST_TOP = 50;
                 if (HIST_TOP > 200) HIST_TOP = 200;
                 var TOP = (st.dim === 'd') ? keys.length : Math.min(keys.length, HIST_TOP);
                 var shown = keys.slice(0, TOP), rest = keys.slice(TOP);
                 var restN = rest.length + (hasOther ? 1 : 0);
-                // With up to 63 rows the per-column classification must not scan `shown` linearly.
+                // With 50 rows the per-column classification must not scan `shown` linearly.
                 var shownSet = {};
                 shown.forEach(function(k) { shownSet[k] = 1; });
                 var hiddenSet = st.hidden[st.dim] || (st.hidden[st.dim] = {});
@@ -2014,53 +2026,86 @@ return view.extend({
                 });
                 chartHost.appendChild(svg);
 
-                // Applications and destinations may list up to 63 rows, devices all of them, so the
-                // legend can get long: a grid keeps the three figures of every row aligned.
-                chartHost.appendChild(E('div', { style: 'text-align:center; font-size:10.5px; color:var(--qos-text-muted); margin-top:8px;' },
-                    '\u2193 ' + _('Download') + '  \u00b7  \u2191 ' + _('Upload') + '  \u00b7  \u03a3 ' + _('Total')));
-                var legend = E('div', { style: 'display:grid; grid-template-columns:repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap:2px 18px; justify-content:center; margin-top:2px; font-size:11.5px;' });
-                var legendNum = 'font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right;';
-                function legendItem(k, swatchColor, label, inB, outB) {
-                    var off = !!hiddenSet[k];
-                    var hasNums = typeof inB === 'number';
-                    // Fixed figure columns keep download / upload / total aligned across all rows,
-                    // no matter how long the names are.
-                    var cols = hasNums ? '11px minmax(0,1fr) 70px 62px 70px' : '11px minmax(0,1fr)';
-                    var parts = [
-                        E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; background:' + swatchColor + '; align-self:center;' }),
-                        E('span', { style: 'min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;', title: label }, label)
-                    ];
-                    if (hasNums) {
-                        parts.push(E('span', { style: legendNum + ' opacity:0.8;' }, '\u2193' + formatBytes(inB)));
-                        parts.push(E('span', { style: legendNum + ' opacity:0.8;' }, '\u2191' + formatBytes(outB)));
-                        parts.push(E('span', { style: legendNum + ' font-weight:600;' }, '\u03a3' + formatBytes(inB + outB)));
+                // Rankings are rendered as three blocks - download, upload and total - so every row
+                // carries one figure with room to breathe instead of three squeezed columns.
+                // Wide screens place the three blocks side by side; phones stack them vertically.
+                var histTopN = (st.dim === 'd') ? Infinity : HIST_TOP;
+                var histBlocks = [
+                    { key: 'in',  sym: '\u2193', title: _('Download'), val: function(k) { return totIn[k] || 0; } },
+                    { key: 'out', sym: '\u2191', title: _('Upload'),   val: function(k) { return totOut[k] || 0; } },
+                    { key: 'sum', sym: '\u03a3', title: _('Total'),    val: function(k) { return (totIn[k] || 0) + (totOut[k] || 0); } }
+                ];
+                // Three blocks: side by side on a wide screen, one full-width block per row on a
+                // phone. The stacking is done in CSS (see .qos-hist-blocks), not by reading
+                // window.innerWidth - phones in "desktop site" mode report 980 px and would keep
+                // the three columns, squeezing every label into a sliver.
+                var blocksWrap = E('div', { class: 'qos-hist-blocks', style: 'display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px 14px; margin-top:8px; align-items:start; font-size:11.5px;' });
+                histBlocks.forEach(function(def) {
+                    var dir = histSortDir[def.key] || -1;
+                    var all = Object.keys(totals).filter(function(k) { return k !== '(other)'; })
+                        .sort(function(a, b) { return dir < 0 ? def.val(b) - def.val(a) : def.val(a) - def.val(b); });
+                    var take = (histTopN === Infinity) ? all.length : Math.min(all.length, histTopN);
+                    var tail = all.slice(take);
+                    var whole = (st.dim === 'd') ? 0 : def.val('(other)');
+                    all.forEach(function(k) { whole += def.val(k); });
+
+                    var box = E('div', { style: 'min-width:0; padding:5px 9px 6px; border:1px solid rgba(128,128,128,0.24); border-radius:6px;' });
+                    var head = E('div', {
+                        style: 'display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:2px 4px 3px; margin:-2px -4px 3px; border-bottom:1px solid rgba(128,128,128,0.16); border-radius:4px 4px 0 0; font-size:11px; cursor:pointer; -webkit-user-select:none; user-select:none;',
+                        title: _('Click to toggle sort order')
+                    }, [
+                        E('span', { style: 'font-weight:600; white-space:nowrap;' }, [
+                            def.sym + ' ' + def.title,
+                            E('span', { style: 'display:inline-block; margin-left:4px; font-size:9px; opacity:0.55;' }, dir < 0 ? '\u25bc' : '\u25b2')
+                        ]),
+                        E('span', { style: 'font-variant-numeric:tabular-nums; white-space:nowrap; opacity:0.7;' }, formatBytes(whole))
+                    ]);
+                    head.addEventListener('mouseenter', function() { head.style.background = 'rgba(128,128,128,0.09)'; });
+                    head.addEventListener('mouseleave', function() { head.style.background = ''; });
+                    head.addEventListener('click', function(e) { e.stopPropagation(); histSortDir[def.key] = -dir; render(); });
+                    box.appendChild(head);
+                    var hrow = function(key, idx, label, num) {
+                        var off = !!hiddenSet[key];
+                        var el = E('span', {
+                            style: 'cursor:pointer; display:grid; grid-template-columns:17px 11px minmax(0,1fr) auto; gap:0 6px; align-items:baseline; padding:1px 0;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''),
+                            title: _('Click to hide or show')
+                        }, [
+                            E('span', { style: 'text-align:right; font-size:10px; opacity:0.45; font-variant-numeric:tabular-nums;' }, idx ? String(idx) : ''),
+                            E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; align-self:center; background:' + (key === '__rest' ? 'hsl(210,8%,62%)' : colorOf(key)) + ';' }),
+                            E('span', { style: 'min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;', title: label }, label),
+                            E('span', { style: 'font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600;' }, num)
+                        ]);
+                        el.addEventListener('click', function(e) { e.stopPropagation(); hiddenSet[key] = !hiddenSet[key]; render(); });
+                        return el;
+                    };
+                    all.slice(0, take).forEach(function(k, i) {
+                        var label = (st.dim === 'd') ? ((alertKeys[k] ? '\u26a0 ' : '') + (names[k] || k)) : k;
+                        box.appendChild(hrow(k, i + 1, label, formatBytes(def.val(k))));
+                    });
+                    if (tail.length || hasOther) {
+                        var restBytes = def.val('(other)');
+                        tail.forEach(function(k) { restBytes += def.val(k); });
+                        var restLabel = tail.length ? _('Other (%d)').format(tail.length + (hasOther ? 1 : 0)) : _('Other');
+                        box.appendChild(hrow('__rest', 0, restLabel, formatBytes(restBytes)));
                     }
-                    var el = E('span', { style: 'cursor:pointer; display:grid; grid-template-columns:' + cols + '; gap:0 6px; align-items:baseline; min-width:0; padding:1px 0;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''),
-                        title: _('Click to hide or show') + (hasNums ? ' \u2014 \u2193' + _('Download') + ', \u2191' + _('Upload') + ', \u03a3' + _('Total') : '') }, parts);
-                    el.addEventListener('click', function(e) { e.stopPropagation(); hiddenSet[k] = !hiddenSet[k]; render(); });
-                    return el;
-                }
-                shown.forEach(function(k) {
-                    var name = st.dim === 'd' ? ((alertKeys[k] ? '\u26a0 ' : '') + (names[k] || k)) : k;
-                    legend.appendChild(legendItem(k, colorOf(k), name, totIn[k] || 0, totOut[k] || 0));
+                    blocksWrap.appendChild(box);
                 });
-                if (restN) {
-                    var rIn = otherIn, rOut = otherOut;
-                    rest.forEach(function(k) { rIn += totIn[k] || 0; rOut += totOut[k] || 0; });
-                    legend.appendChild(legendItem('__rest', 'hsl(210,8%,62%)',
-                        rest.length ? _('Other (%d)').format(restN) : _('Other'), rIn, rOut));
-                }
-                if (st.cmp && !prevAny) legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center; opacity:0.7;' }, _('Previous period: no data stored yet')));
+                chartHost.appendChild(blocksWrap);
+
+                var notes = E('div', { style: 'display:flex; flex-wrap:wrap; gap:4px 18px; justify-content:center; margin-top:6px; font-size:10.5px;' });
+                if (staleDevFold) notes.appendChild(E('span', { style: 'opacity:0.7;' },
+                    _('Buckets written before the upgrade still hold a folded device row; those bytes cannot be split per device and are left out here.')));
+                if (st.cmp && !prevAny) notes.appendChild(E('span', { style: 'opacity:0.7;' }, _('Previous period: no data stored yet')));
                 if (drawPrev) {
                     var prevLabel = prevCov < shift * 0.95
                         ? _('Previous period (partial, %d%% coverage)').format(shift > 0 ? Math.min(100, Math.round(prevCov / shift * 100)) : 0)
                         : _('Previous period');
-                    legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center;' }, [
+                    notes.appendChild(E('span', {}, [
                         E('span', { style: 'display:inline-block; width:16px; margin-right:5px; vertical-align:middle; border-top:2px dashed var(--qos-text-strong);' }), prevLabel ]));
                 }
-                if (showDrops) legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center;' }, [
+                if (showDrops) notes.appendChild(E('span', {}, [
                     E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; background:rgba(220,38,38,0.4);' }), _('Shaper drops (strip opacity = intensity relative to the worst column shown)') ]));
-                chartHost.appendChild(legend);
+                if (notes.children.length) chartHost.appendChild(notes);
 
                 var colTxt = colw >= 86400 ? _('%.1f days').format(colw / 86400) : colw >= 3600 ? _('%.1f h').format(colw / 3600) : _('%d min').format(Math.round(colw / 60));
                 chartHost.appendChild(E('div', { style: 'text-align:center; font-size:10.5px; color:var(--qos-text-muted); margin-top:6px;' },
