@@ -1444,20 +1444,40 @@ return view.extend({
                     }
                 });
 
-                var totals = {}, names = {}, alertKeys = {};
+                var totals = {}, totIn = {}, totOut = {}, names = {}, alertKeys = {};
                 sel.forEach(function(b) {
                     var src = b[st.dim] || {};
                     Object.keys(src).forEach(function(k) {
                         totals[k] = (totals[k] || 0) + val(src[k]);
+                        // Kept independently of the selected direction: the legend always shows
+                        // download, upload and total for every listed row.
+                        totIn[k] = (totIn[k] || 0) + (src[k][0] || 0);
+                        totOut[k] = (totOut[k] || 0) + (src[k][1] || 0);
                         if (st.dim === 'd' && src[k][2]) names[k] = alertBaseLabel(src[k][2]);
                         if (isAlertMatch(k) || (st.dim === 'd' && isAlertMatch(src[k][2]))) alertKeys[k] = true;
                     });
                 });
-                var keys = Object.keys(totals).sort(function(a, b) { return totals[b] - totals[a]; });
-                var TOP = 8, shown = keys.slice(0, TOP), rest = keys.slice(TOP);
+                // The collector's own "(other)" row is a folded remainder, never a rankable entry:
+                // keep it out of the ranking and merge it into the grey "Other" bucket below.
+                var hasOther = ('(other)' in totals);
+                var otherIn = totIn['(other)'] || 0, otherOut = totOut['(other)'] || 0;
+                var keys = Object.keys(totals).filter(function(k) { return k !== '(other)'; })
+                    .sort(function(a, b) { return totals[b] - totals[a]; });
+                // Applications and destinations: `hist_top` rows listed individually (63 by default),
+                // everything beyond that is summed into one "Other" bucket. Devices: every device
+                // keeps its own row (no "Other"); the collector already bounds the device table.
+                var HIST_TOP = parseInt(uci.get('ctstat', 'global', 'hist_top'), 10);
+                if (!isFinite(HIST_TOP) || HIST_TOP < 8) HIST_TOP = 63;
+                if (HIST_TOP > 200) HIST_TOP = 200;
+                var TOP = (st.dim === 'd') ? keys.length : Math.min(keys.length, HIST_TOP);
+                var shown = keys.slice(0, TOP), rest = keys.slice(TOP);
+                var restN = rest.length + (hasOther ? 1 : 0);
+                // With up to 63 rows the per-column classification must not scan `shown` linearly.
+                var shownSet = {};
+                shown.forEach(function(k) { shownSet[k] = 1; });
                 var hiddenSet = st.hidden[st.dim] || (st.hidden[st.dim] = {});
                 var series = shown.slice();
-                if (rest.length) series.push('__rest');
+                if (restN) series.push('__rest');
                 series = series.filter(function(k) { return !hiddenSet[k]; });
 
                 cols.forEach(function(c) {
@@ -1468,7 +1488,7 @@ return view.extend({
                         series.forEach(function(k) { out[k] = 0; });
                         Object.keys(c.src).forEach(function(k) {
                             var mbit = c.dt > 0 ? (c.src[k][di] || 0) * 8 / c.dt / 1e6 : 0;
-                            var key = (shown.indexOf(k) >= 0) ? k : '__rest';
+                            var key = shownSet[k] ? k : '__rest';
                             out[key] = (out[key] || 0) + mbit;
                         });
                         series.forEach(function(k) { tot += out[k] || 0; });
@@ -1574,7 +1594,7 @@ return view.extend({
 
                 function historyTip(c, ci, k, vv, d) {
                     var timeStr = stampLabel(t0 + ci * colw, R.span) + ' - ' + stampLabel(t0 + (ci + 1) * colw, R.span);
-                    var rawName = k === '__rest' ? _('Other (%d)').format(rest.length) : (st.dim === 'd' ? (names[k] || k) : k);
+                    var rawName = k === '__rest' ? (rest.length ? _('Other (%d)').format(restN) : _('Other')) : (st.dim === 'd' ? (names[k] || k) : k);
                     var bucketAlert = isAlertMatch(k) || isAlertMatch(rawName) || !!(c && c.alerts && c.alerts[k]);
                     var details = c ? relRows(c, k) : null;
                     var detailTitle = REL_TITLE[st.dim];
@@ -1994,28 +2014,51 @@ return view.extend({
                 });
                 chartHost.appendChild(svg);
 
-                var legend = E('div', { style: 'display:flex; flex-wrap:wrap; gap:4px 18px; justify-content:center; margin-top:8px; font-size:11.5px;' });
-                function legendItem(k, swatchColor, text) {
+                // Applications and destinations may list up to 63 rows, devices all of them, so the
+                // legend can get long: a grid keeps the three figures of every row aligned.
+                chartHost.appendChild(E('div', { style: 'text-align:center; font-size:10.5px; color:var(--qos-text-muted); margin-top:8px;' },
+                    '\u2193 ' + _('Download') + '  \u00b7  \u2191 ' + _('Upload') + '  \u00b7  \u03a3 ' + _('Total')));
+                var legend = E('div', { style: 'display:grid; grid-template-columns:repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap:2px 18px; justify-content:center; margin-top:2px; font-size:11.5px;' });
+                var legendNum = 'font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right;';
+                function legendItem(k, swatchColor, label, inB, outB) {
                     var off = !!hiddenSet[k];
-                    var el = E('span', { style: 'cursor:pointer;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''), title: _('Click to hide or show') }, [
-                        E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; background:' + swatchColor + ';' }), text ]);
+                    var hasNums = typeof inB === 'number';
+                    // Fixed figure columns keep download / upload / total aligned across all rows,
+                    // no matter how long the names are.
+                    var cols = hasNums ? '11px minmax(0,1fr) 70px 62px 70px' : '11px minmax(0,1fr)';
+                    var parts = [
+                        E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; background:' + swatchColor + '; align-self:center;' }),
+                        E('span', { style: 'min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;', title: label }, label)
+                    ];
+                    if (hasNums) {
+                        parts.push(E('span', { style: legendNum + ' opacity:0.8;' }, '\u2193' + formatBytes(inB)));
+                        parts.push(E('span', { style: legendNum + ' opacity:0.8;' }, '\u2191' + formatBytes(outB)));
+                        parts.push(E('span', { style: legendNum + ' font-weight:600;' }, '\u03a3' + formatBytes(inB + outB)));
+                    }
+                    var el = E('span', { style: 'cursor:pointer; display:grid; grid-template-columns:' + cols + '; gap:0 6px; align-items:baseline; min-width:0; padding:1px 0;' + (off ? ' opacity:0.4; text-decoration:line-through;' : ''),
+                        title: _('Click to hide or show') + (hasNums ? ' \u2014 \u2193' + _('Download') + ', \u2191' + _('Upload') + ', \u03a3' + _('Total') : '') }, parts);
                     el.addEventListener('click', function(e) { e.stopPropagation(); hiddenSet[k] = !hiddenSet[k]; render(); });
                     return el;
                 }
                 shown.forEach(function(k) {
                     var name = st.dim === 'd' ? ((alertKeys[k] ? '\u26a0 ' : '') + (names[k] || k)) : k;
-                    legend.appendChild(legendItem(k, colorOf(k), name + ' (' + formatBytes(totals[k]) + ')'));
+                    legend.appendChild(legendItem(k, colorOf(k), name, totIn[k] || 0, totOut[k] || 0));
                 });
-                if (rest.length) legend.appendChild(legendItem('__rest', 'hsl(210,8%,62%)', _('Other (%d)').format(rest.length)));
-                if (st.cmp && !prevAny) legend.appendChild(E('span', { style: 'opacity:0.7;' }, _('Previous period: no data stored yet')));
+                if (restN) {
+                    var rIn = otherIn, rOut = otherOut;
+                    rest.forEach(function(k) { rIn += totIn[k] || 0; rOut += totOut[k] || 0; });
+                    legend.appendChild(legendItem('__rest', 'hsl(210,8%,62%)',
+                        rest.length ? _('Other (%d)').format(restN) : _('Other'), rIn, rOut));
+                }
+                if (st.cmp && !prevAny) legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center; opacity:0.7;' }, _('Previous period: no data stored yet')));
                 if (drawPrev) {
                     var prevLabel = prevCov < shift * 0.95
                         ? _('Previous period (partial, %d%% coverage)').format(shift > 0 ? Math.min(100, Math.round(prevCov / shift * 100)) : 0)
                         : _('Previous period');
-                    legend.appendChild(E('span', {}, [
+                    legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center;' }, [
                         E('span', { style: 'display:inline-block; width:16px; margin-right:5px; vertical-align:middle; border-top:2px dashed var(--qos-text-strong);' }), prevLabel ]));
                 }
-                if (showDrops) legend.appendChild(E('span', {}, [
+                if (showDrops) legend.appendChild(E('span', { style: 'grid-column:1/-1; text-align:center;' }, [
                     E('span', { style: 'display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:5px; background:rgba(220,38,38,0.4);' }), _('Shaper drops (strip opacity = intensity relative to the worst column shown)') ]));
                 chartHost.appendChild(legend);
 

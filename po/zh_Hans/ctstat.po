@@ -1052,3 +1052,15 @@ msgstr "下载的列表不含任何分组 — 已拒绝使用。"
 
 msgid "The downloaded list could not be parsed — the previous one was kept."
 msgstr "下载的列表无法解析 — 继续使用原列表。"
+
+msgid "Applications and destinations per bucket"
+msgstr "每个时间桶保留的应用和目标数"
+
+msgid "How many applications and destinations each history bucket keeps individually; the rest is summed as \"Other\". Devices are always kept individually. Larger values make the history files and their RAM mirror bigger. Default: 63."
+msgstr "每个历史时间桶单独保留多少个应用和目标，其余合并为「其他」。设备始终单独保留。数值越大，历史文件和内存镜像越大。默认：63。"
+
+msgid "applications and destinations per bucket"
+msgstr "每个时间桶保留的应用和目标数"
+
+msgid "Other"
+msgstr "其他"
